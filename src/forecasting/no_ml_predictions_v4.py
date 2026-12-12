@@ -91,6 +91,19 @@ def guarded_forecast(f, tr, h):
     return fc
 
 
+def add_scores(res):
+    """Метрики й режим для рядків (good, origin, h, date, y, yhat, scale); спільні для всіх моделей."""
+    res = res.copy()
+    res["ae"] = (res.y - res.yhat).abs()
+    res["se"] = (res.y - res.yhat) ** 2
+    res["ase"] = res.ae / res.scale
+    res["smape"] = 200 * res.ae / (res.y.abs() + res.yhat.abs())
+    last = res.groupby(["good", "origin"])["date"].transform("max")
+    res["regime"] = np.where(last < WAR, "до 2022",
+                     np.where(res.origin >= WAR, "після 2022", "перехід"))
+    return res
+
+
 # ---------- rolling-origin (expanding window) ----------
 def run_backtest(y):
     """Повертає (res, conv, fb): прогнози по фолдах, збіжність SARIMA, відкати на naive."""
@@ -114,15 +127,7 @@ def run_backtest(y):
                 for h in range(H):
                     rows.append((good, name, origin, h + 1, te.index[h], te.iloc[h], fc[h], scale))
 
-    res = pd.DataFrame(rows, columns=["good", "model", "origin", "h", "date", "y", "yhat", "scale"])
-    res["ae"] = (res.y - res.yhat).abs()
-    res["se"] = (res.y - res.yhat) ** 2
-    res["ase"] = res.ae / res.scale
-    res["smape"] = 200 * res.ae / (res.y.abs() + res.yhat.abs())
-
-    last = res.groupby(["good", "origin"])["date"].transform("max")
-    res["regime"] = np.where(last < WAR, "до 2022",
-                     np.where(res.origin >= WAR, "після 2022", "перехід"))
+    res = add_scores(pd.DataFrame(rows, columns=["good", "model", "origin", "h", "date", "y", "yhat", "scale"]))
 
     conv = pd.DataFrame(sarima_flags, columns=["good", "origin", "converged"])
     res = res.merge(conv.assign(sarima_converged=conv.converged.astype(float))
